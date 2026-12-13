@@ -37,9 +37,12 @@ public class SettingsActivity extends Activity implements App.Listener {
 
     private TextView status;
     private Switch enabled, icons, side;
-    private RadioButton liquid, droplet, polaroid, spring, left, right, bottom, top;
-    private SeekBar damping, speed, morph, dots;
-    private TextView dampingLabel, speedLabel, morphLabel, dotsLabel;
+    private RadioButton left, right, bottom, top;
+    private StyleTile[] tiles;
+    private TextView styleDesc;
+    private int style = Prefs.DEF_STYLE;
+    private SeekBar damping, speed, morph, dots, genieAmt;
+    private TextView dampingLabel, speedLabel, morphLabel, dotsLabel, genieLabel;
     private Button restart;
     private TextView restartStatus;
     private View[] controls;
@@ -155,12 +158,32 @@ public class SettingsActivity extends Activity implements App.Listener {
 
         // style
         LinearLayout styleCard = card(root, "Animation style");
-        RadioGroup styleGroup = new RadioGroup(this);
-        liquid = radio(styleGroup, "Liquid morph: pours into the corner, content ripples");
-        droplet = radio(styleGroup, "Droplet: falls to the bottom, smacks, reforms");
-        polaroid = radio(styleGroup, "Polaroid: flash, tilted instant photo that develops");
-        spring = radio(styleGroup, "Spring: bouncy shrink");
-        styleCard.addView(styleGroup);
+        tiles = new StyleTile[]{
+                new StyleTile(this, Prefs.STYLE_LIQUID, "Liquid", StyleIconDrawable.LIQUID),
+                new StyleTile(this, Prefs.STYLE_GENIE, "Genie", StyleIconDrawable.GENIE),
+                new StyleTile(this, Prefs.STYLE_DROPLET, "Droplet", StyleIconDrawable.DROPLET),
+                new StyleTile(this, Prefs.STYLE_POLAROID, "Polaroid", StyleIconDrawable.POLAROID),
+                new StyleTile(this, Prefs.STYLE_SPRING, "Spring", StyleIconDrawable.SPRING)};
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                int i = row * 3 + col;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(92), 1f);
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                if (i < tiles.length) {
+                    final StyleTile tile = tiles[i];
+                    tile.setOnClickListener(v -> { if (tile.isEnabled()) setStyle(tile.style, true); });
+                    line.addView(tile, lp);
+                } else {
+                    line.addView(new View(this), lp); // keeps the last row aligned with the grid
+                }
+            }
+            styleCard.addView(line);
+        }
+        styleDesc = text("", 13, SUBTEXT, false);
+        styleDesc.setPadding(dp(4), dp(8), dp(4), 0);
+        styleCard.addView(styleDesc);
 
         // placement
         LinearLayout place = card(root, "Placement");
@@ -174,7 +197,7 @@ public class SettingsActivity extends Activity implements App.Listener {
         bottom = radio(vertGroup, "Bottom");
         top = radio(vertGroup, "Top (stock)");
         place.addView(vertGroup);
-        TextView placeHint = text("Liquid, Droplet and Polaroid always land at the bottom.", 12, SUBTEXT, false);
+        TextView placeHint = text("Liquid, Genie, Droplet and Polaroid always land at the bottom.", 12, SUBTEXT, false);
         place.addView(placeHint);
         side = new Switch(this);
         side.setText("Dismiss sideways");
@@ -201,7 +224,17 @@ public class SettingsActivity extends Activity implements App.Listener {
         feel.addView(speedLabel);
         speed = seek(Prefs.MAX_SPEED - Prefs.MIN_SPEED);
         feel.addView(speed);
-        feel.addView(text("Higher = slower. About 0.9 s (Droplet), 1.2 s (Polaroid) or 1.3 s (Liquid) at 100%.", 12, SUBTEXT, false));
+        feel.addView(text("Higher = slower. About 0.9 s (Droplet), 1.2 s (Polaroid), 1.3 s (Liquid) or 1.45 s (Genie) at 100%.", 12, SUBTEXT, false));
+
+        // genie
+        LinearLayout gen = card(root, "Genie");
+        genieLabel = text("", 15, TEXT, true);
+        gen.addView(genieLabel);
+        genieAmt = seek(Prefs.MAX_GENIE - Prefs.MIN_GENIE);
+        gen.addView(genieAmt);
+        gen.addView(text(android.os.Build.VERSION.SDK_INT >= 33
+                ? "How strongly the screen pinches, bends and bunches up."
+                : "Needs Android 13 or newer; falls back to Polaroid on this device.", 12, SUBTEXT, false));
 
         // buttons
         LinearLayout btns = card(root, "Buttons");
@@ -265,18 +298,15 @@ public class SettingsActivity extends Activity implements App.Listener {
         });
         setContentView(scroll);
 
-        controls = new View[]{enabled, icons, side, liquid, droplet, polaroid, spring, morph, dots, left, right, bottom, top, damping, speed};
+        controls = new View[]{enabled, icons, side, genieAmt, morph, dots, left, right, bottom, top, damping, speed,
+                tiles[0], tiles[1], tiles[2], tiles[3], tiles[4]};
         setControlsEnabled(false);
 
         CompoundButton.OnCheckedChangeListener save = (b, checked) -> { if (!loading) save(); };
         enabled.setOnCheckedChangeListener(save);
         icons.setOnCheckedChangeListener(save);
         side.setOnCheckedChangeListener(save);
-        CompoundButton.OnCheckedChangeListener styleChanged = (b, c) -> { updateEnabled(); if (!loading) save(); };
-        liquid.setOnCheckedChangeListener(styleChanged);
-        droplet.setOnCheckedChangeListener(styleChanged);
-        polaroid.setOnCheckedChangeListener(styleChanged);
-        spring.setOnCheckedChangeListener(styleChanged);
+
         left.setOnCheckedChangeListener(save);
         bottom.setOnCheckedChangeListener(save);
         SeekBar.OnSeekBarChangeListener seekListener = new SeekBar.OnSeekBarChangeListener() {
@@ -290,6 +320,7 @@ public class SettingsActivity extends Activity implements App.Listener {
         damping.setOnSeekBarChangeListener(seekListener);
         speed.setOnSeekBarChangeListener(seekListener);
         morph.setOnSeekBarChangeListener(seekListener);
+        genieAmt.setOnSeekBarChangeListener(seekListener);
         dots.setOnSeekBarChangeListener(seekListener);
     }
 
@@ -302,14 +333,41 @@ public class SettingsActivity extends Activity implements App.Listener {
 
     /** The droplet always lands at the bottom and has its own physics, so those only matter for Spring. */
     private void updateEnabled() {
-        boolean springMode = spring.isChecked();
+        boolean springMode = style == Prefs.STYLE_SPRING;
         enable(bottom, springMode);
         enable(top, springMode);
         enable(damping, springMode);
-        boolean liquidMode = liquid.isChecked();
+        boolean liquidMode = style == Prefs.STYLE_LIQUID;
         enable(morph, liquidMode);
         enable(dots, liquidMode);
-        if (android.os.Build.VERSION.SDK_INT < 33) enable(liquid, false);
+        enable(genieAmt, style == Prefs.STYLE_GENIE);
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            enable(tileFor(Prefs.STYLE_LIQUID), false);
+            enable(tileFor(Prefs.STYLE_GENIE), false);
+        }
+    }
+
+    private StyleTile tileFor(int s) {
+        for (StyleTile tile : tiles) if (tile.style == s) return tile;
+        return tiles[0];
+    }
+
+    private String describe(int s) {
+        switch (s) {
+            case Prefs.STYLE_LIQUID: return "Pours into the corner while the content ripples, with a gradient and tiny dots.";
+            case Prefs.STYLE_GENIE: return "Bends into an S-curve and is sucked into the corner.";
+            case Prefs.STYLE_DROPLET: return "Falls to the bottom, smacks the floor and reforms into the thumbnail.";
+            case Prefs.STYLE_POLAROID: return "A flash, then a tilted instant photo that develops as it lands.";
+            default: return "The stock animation with a bouncier spring.";
+        }
+    }
+
+    private void setStyle(int s, boolean fromUser) {
+        style = s;
+        for (StyleTile tile : tiles) tile.setSelectedStyle(tile.style == s);
+        styleDesc.setText(describe(s));
+        updateEnabled();
+        if (fromUser && !loading) save();
     }
 
     private void updateLabels() {
@@ -317,6 +375,7 @@ public class SettingsActivity extends Activity implements App.Listener {
         speedLabel.setText("Duration: " + (speed.getProgress() + Prefs.MIN_SPEED) + "% of stock");
         morphLabel.setText("Morph strength: " + (morph.getProgress() + Prefs.MIN_MORPH) + "%");
         dotsLabel.setText("Dot spacing: " + (dots.getProgress() + Prefs.MIN_DOTS) + "%");
+        genieLabel.setText("Genie strength: " + (genieAmt.getProgress() + Prefs.MIN_GENIE) + "%");
     }
 
     private void save() {
@@ -325,8 +384,9 @@ public class SettingsActivity extends Activity implements App.Listener {
                 .putBoolean(Prefs.ENABLED, enabled.isChecked())
                 .putBoolean(Prefs.ICONS, icons.isChecked())
                 .putBoolean(Prefs.SIDE, side.isChecked())
-                .putInt(Prefs.STYLE, liquid.isChecked() ? Prefs.STYLE_LIQUID : spring.isChecked() ? Prefs.STYLE_SPRING : polaroid.isChecked() ? Prefs.STYLE_POLAROID : Prefs.STYLE_DROPLET)
+                .putInt(Prefs.STYLE, style)
                 .putInt(Prefs.MORPH, morph.getProgress() + Prefs.MIN_MORPH)
+                .putInt(Prefs.GENIE, genieAmt.getProgress() + Prefs.MIN_GENIE)
                 .putInt(Prefs.DOTS, dots.getProgress() + Prefs.MIN_DOTS)
                 .putBoolean(Prefs.LEFT, left.isChecked())
                 .putBoolean(Prefs.BOTTOM, bottom.isChecked())
@@ -409,10 +469,7 @@ public class SettingsActivity extends Activity implements App.Listener {
             icons.setChecked(prefs.getBoolean(Prefs.ICONS, Prefs.DEF_ICONS));
             side.setChecked(prefs.getBoolean(Prefs.SIDE, Prefs.DEF_SIDE));
             int st = Prefs.readStyle(prefs);
-            liquid.setChecked(st == Prefs.STYLE_LIQUID);
-            droplet.setChecked(st == Prefs.STYLE_DROPLET);
-            polaroid.setChecked(st == Prefs.STYLE_POLAROID);
-            spring.setChecked(st == Prefs.STYLE_SPRING);
+            setStyle(st, false);
             boolean l = prefs.getBoolean(Prefs.LEFT, Prefs.DEF_LEFT);
             left.setChecked(l);
             right.setChecked(!l);
@@ -422,6 +479,7 @@ public class SettingsActivity extends Activity implements App.Listener {
             damping.setProgress(prefs.getInt(Prefs.DAMPING, Prefs.DEF_DAMPING) - Prefs.MIN_DAMPING);
             speed.setProgress(prefs.getInt(Prefs.SPEED, Prefs.DEF_SPEED) - Prefs.MIN_SPEED);
             morph.setProgress(prefs.getInt(Prefs.MORPH, Prefs.DEF_MORPH) - Prefs.MIN_MORPH);
+            genieAmt.setProgress(prefs.getInt(Prefs.GENIE, Prefs.DEF_GENIE) - Prefs.MIN_GENIE);
             dots.setProgress(prefs.getInt(Prefs.DOTS, Prefs.DEF_DOTS) - Prefs.MIN_DOTS);
             updateLabels();
             loading = false;

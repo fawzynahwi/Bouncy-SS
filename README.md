@@ -21,18 +21,20 @@
 </table>
 
 > These clips were recorded on a real device (HyperOS 3, thumbnail on the right) **before** the round icon
-> buttons were added, so they still show the stock Scroll / Send text buttons.
+> buttons were added, so they still show the stock Scroll / Send text buttons. **Genie** was added after they
+> were recorded, so it has no clip yet.
 
 ## Styles
 
 | Style | What it does |
 | --- | --- |
 | **Liquid morph** | A translucent color gradient with a tiny dot grid flashes at the bottom of the screen. The content itself deforms: the screen funnels into the corner with a ripple running through it, and the gradient and dots flow along and fade out. Needs Android 13+ (runs as a GPU shader). |
+| **Genie** | The old iOS trash effect: the screen bends into an S-curve, its lower half pinches into a neck the width of the thumbnail, and the rest is pulled down through the neck into the corner, landing with a small bounce. Needs Android 13+ (GPU shader). |
 | **Polaroid** | The screen flashes white, shrinks into a tilted instant photo with a white card, drops into the corner and settles with a wobble. The photo develops from grey and washed out to full color as it lands. |
 | **Droplet** | The screen pinches into a circle, falls like a droplet, smacks the bottom, squashes flat and springs up into the thumbnail. |
 | **Spring** | The stock animation, retuned with a bouncier spring and a longer duration. |
 
-Liquid, Polaroid and Droplet always land at the bottom corner. Spring can also land at the top, like stock.
+Liquid, Genie, Polaroid and Droplet always land at the bottom corner. Spring can also land at the top, like stock.
 
 ## Round icon buttons
 
@@ -59,10 +61,11 @@ Open the Bouncy-SS app (it connects to the framework, so the module has to be en
 | Setting | Notes |
 | --- | --- |
 | Custom screenshot animation | Master switch. Off means fully stock. |
-| Animation style | Liquid morph, Droplet, Polaroid or Spring. |
+| Animation style | A grid of tiles with an icon each: Liquid, Genie, Droplet, Polaroid or Spring. The selected one is outlined in red, with a one-line description under the grid. |
 | Placement | Thumbnail on the left or right. Bottom or top (Spring only). Dismiss sideways on or off. |
 | Feel | Duration for all styles, bounciness for Spring. |
 | Liquid morph | Morph strength and dot spacing. |
+| Genie | Genie strength: how strongly the screen pinches, bends and bunches up. |
 | Buttons | Round icon buttons on or off. |
 | Restart screenshot app | Force-stops the screenshot app (needs root) so an update gets loaded. |
 
@@ -78,7 +81,7 @@ Changes apply on the next screenshot.
   API 102), with the module enabled for `com.miui.screenshot` only.
 - **Root:** only for the *Restart screenshot app* button (tested with KernelSU Next). The module itself does not
   need it.
-- **Liquid morph:** Android 13 or newer. On older versions it falls back to Polaroid.
+- **Liquid morph and Genie:** Android 13 or newer. On older versions they fall back to Polaroid.
 
 ## Install
 
@@ -97,10 +100,10 @@ Search the Vector log for the tag `Bouncy-SS`.
 | Log line | Meaning |
 | --- | --- |
 | `hooks installed (x.y.z)` | The module loaded and hooked the screenshot app. |
-| `animation start: ... style=N` | An animation ran. `style` is 0 Droplet, 1 Polaroid, 2 Spring, 3 Liquid. |
+| `animation start: ... style=N` | An animation ran. `style` is 0 Droplet, 1 Polaroid, 2 Spring, 3 Liquid, 4 Genie. |
 | `install failed` | A name the module looks for is missing: most likely a different screenshot app version. |
 | `animation override failed` | An error during the animation. The log has the details. |
-| `liquid shader failed to compile` | The device can't run the shader. The module falls back to Polaroid. |
+| `liquid shader failed to compile` / `genie shader failed to compile` | The device can't run the shader. The module falls back to Polaroid. |
 | nothing | The module isn't enabled for `com.miui.screenshot`, or the app wasn't restarted. |
 
 If something looks wrong, switch to **Spring**: it only retunes the stock animators.
@@ -108,7 +111,7 @@ If something looks wrong, switch to **Spring**: it only retunes the stock animat
 ## Build
 
 Pushing to `main` builds the APK with GitHub Actions (**Actions** tab, artifact `Bouncy-SS-apk`). Pushing a tag
-like `v0.6.5` also publishes it as a release.
+like `v0.8.1` also publishes it as a release.
 
 Locally:
 
@@ -128,8 +131,9 @@ is always exactly the stock thumbnail) and, every frame, overrides what is drawn
 - **Droplet and Polaroid:** drive the screenshot view's scale, rotation, position, rounded clip and color filter
   from a pure function of progress (`Droplet.java`, `Polaroid.java`). Polaroid adds a white card view behind the
   photo.
-- **Liquid morph:** one AGSL shader (`Liquid.java`) draws the whole animation on the screenshot view. For each
-  pixel it works out where that pixel comes from in the screenshot, which is what makes the content bend.
+- **Liquid morph and Genie:** one AGSL shader each (`Liquid.java`, `Genie.java`) draws the whole animation on the
+  screenshot view. For each pixel it works out where that pixel comes from in the screenshot, which is what makes
+  the content bend.
 - **Round buttons:** restyle the two buttons and take over the per-frame resizing the app does, so they stay
   round and sit in one row.
 

@@ -17,6 +17,7 @@ public final class Prefs {
     public static final String SPEED = "speed";     // percent of the stock duration
     public static final String SIDE = "sideDismiss"; // dismiss sideways (timeout and swipe)
     public static final String ICONS = "iconButtons"; // round icon buttons side by side
+    public static final String GENIE = "genie";     // genie: strength, percent
     public static final String MORPH = "morph";     // liquid: deformation strength, percent
     public static final String DOTS = "dots";       // liquid: dot spacing, percent
 
@@ -25,6 +26,7 @@ public final class Prefs {
     public static final int STYLE_POLAROID = 1;
     public static final int STYLE_SPRING = 2;
     public static final int STYLE_LIQUID = 3;
+    public static final int STYLE_GENIE = 4;
     public static final int DEF_STYLE = STYLE_LIQUID;
     public static final boolean DEF_DROPLET = true;
     public static final boolean DEF_LEFT = true;
@@ -34,6 +36,9 @@ public final class Prefs {
 
     public static final boolean DEF_SIDE = true;
     public static final boolean DEF_ICONS = true;
+    public static final int DEF_GENIE = 100;
+    public static final int MIN_GENIE = 50;
+    public static final int MAX_GENIE = 150;
     public static final int DEF_MORPH = 100;
     public static final int DEF_DOTS = 100;
     public static final int MIN_MORPH = 50;

@@ -71,6 +71,9 @@ public class ModuleMain extends XposedModule {
     // liquid: one AGSL shader on the screenshot view
     private RuntimeShader liquidShader;
     private boolean liquidBroken;
+    private RuntimeShader genieShader;
+    private boolean genieBroken;
+    private float genieTau = -1f;
     private float liquidTau = -1f;
     private final SpringInterpolator liquidSpring = new SpringInterpolator(0.62f, 0.80f);
 
@@ -85,7 +88,7 @@ public class ModuleMain extends XposedModule {
         }
         try {
             install();
-            log(Log.INFO, TAG, "hooks installed (0.7.0)");
+            log(Log.INFO, TAG, "hooks installed (0.8.1)");
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "install failed (different screenshot app version?)", t);
         }
@@ -99,9 +102,11 @@ public class ModuleMain extends XposedModule {
         int st = Prefs.readStyle(prefs);
         // the liquid shader needs Android 13+; fall back to polaroid if unavailable or broken
         if (st == Prefs.STYLE_LIQUID && (Build.VERSION.SDK_INT < 33 || liquidBroken)) return Prefs.STYLE_POLAROID;
+        if (st == Prefs.STYLE_GENIE && (Build.VERSION.SDK_INT < 33 || genieBroken)) return Prefs.STYLE_POLAROID;
         return st;
     }
     private boolean liquid() { return style() == Prefs.STYLE_LIQUID; }
+    private boolean genie() { return style() == Prefs.STYLE_GENIE; }
     private boolean sideDismiss() { return prefs == null ? Prefs.DEF_SIDE : prefs.getBoolean(Prefs.SIDE, Prefs.DEF_SIDE); }
     private boolean iconButtons() { return prefs == null ? Prefs.DEF_ICONS : prefs.getBoolean(Prefs.ICONS, Prefs.DEF_ICONS); }
     private boolean droplet() { return style() == Prefs.STYLE_DROPLET; }
@@ -116,6 +121,11 @@ public class ModuleMain extends XposedModule {
     private float damping() {
         int p = prefs == null ? Prefs.DEF_DAMPING : prefs.getInt(Prefs.DAMPING, Prefs.DEF_DAMPING);
         return Math.max(Prefs.MIN_DAMPING, Math.min(Prefs.MAX_DAMPING, p)) / 100f;
+    }
+
+    private float genieAmp() {
+        int p = prefs == null ? Prefs.DEF_GENIE : prefs.getInt(Prefs.GENIE, Prefs.DEF_GENIE);
+        return Math.max(Prefs.MIN_GENIE, Math.min(Prefs.MAX_GENIE, p)) / 100f;
     }
 
     private float morph() {
@@ -357,6 +367,7 @@ public class ModuleMain extends XposedModule {
                 poseTau = -1f;
                 ppTau = -1f;
                 liquidTau = -1f;
+                genieTau = -1f;
                 View[] v = lateViews(self);
                 for (int i = 0; i < v.length; i++) savedAlpha[i] = v[i] != null ? v[i].getAlpha() : 1f;
                 if (polaroid()) {
@@ -442,6 +453,7 @@ public class ModuleMain extends XposedModule {
             if (droplet()) applyDropletUnchecked(outer, va, channels);
             else if (polaroid()) applyPolaroidUnchecked(outer, va, channels);
             else if (liquid()) applyLiquidUnchecked(outer, va, channels);
+            else if (genie()) applyGenieUnchecked(outer, va, channels);
         } catch (Throwable t) {
             if (!loggedOverrideError) {
                 loggedOverrideError = true;
@@ -813,11 +825,67 @@ public class ModuleMain extends XposedModule {
         for (View v : late) if (v != null) v.setAlpha(a);
     }
 
+    // ---- genie ----------------------------------------------------------------------------
+
+    private void applyGenieUnchecked(Object outer, ValueAnimator va, int channels) throws Exception {
+        float tau = va.getAnimatedFraction();
+        View[] late = lateViews(outer);
+        View img = (View) fImg.get(outer);
+        View ovl = (View) fOverlay.get(outer);
+        if (tau >= 1f) { // stock final thumbnail takes over exactly where the shader ended
+            for (int i = 0; i < late.length; i++) if (late[i] != null) late[i].setAlpha(savedAlpha[i]);
+            if (img != null) img.setRenderEffect(null);
+            if (ovl != null) ovl.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (img == null || ovl == null) return;
+        if (genieShader == null) {
+            try {
+                genieShader = new RuntimeShader(Genie.AGSL);
+            } catch (Throwable t) {
+                genieBroken = true; // style() now falls back to polaroid
+                log(Log.ERROR, TAG, "genie shader failed to compile", t);
+                return;
+            }
+        }
+        // the shader draws everything in screen space, so keep the stock transforms neutral
+        for (View v : new View[]{img, ovl}) {
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setTranslationX(0f);
+            v.setTranslationY(0f);
+            v.setRotation(0f);
+            v.setClipToOutline(false);
+        }
+        ovl.setVisibility(View.INVISIBLE);
+
+        if (tau != genieTau) {
+            genieTau = tau;
+            float w = img.getWidth(), h = img.getHeight();
+            float tl = fLeftX.getFloat(outer);
+            float tw = fThumbW.getInt(outer), th = fThumbH.getInt(outer);
+            float tb = h - fTop.getInt(outer);
+            RuntimeShader s = genieShader;
+            s.setFloatUniform("res", w, h);
+            s.setFloatUniform("t", tau);
+            s.setFloatUniform("amp", genieAmp());
+            s.setFloatUniform("tl", tl);
+            s.setFloatUniform("tr", tl + tw);
+            s.setFloatUniform("tt", tb - th);
+            s.setFloatUniform("tb", tb);
+            s.setFloatUniform("r0", fRadiusStart.getFloat(outer));
+            s.setFloatUniform("rT", fRadiusBtn.getFloat(outer));
+            img.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "image"));
+        }
+        float a = Droplet.lateAlpha(tau);
+        for (View v : late) if (v != null) v.setAlpha(a);
+    }
+
     private void tune(ValueAnimator a, int kind) {
         if (custom()) {
             if (kind == 4) a.setInterpolator(t -> Droplet.early(t)); // shadow scale: finish early
             else a.setInterpolator(new LinearInterpolator());
-            a.setDuration((long) ((liquid() ? 1300L : polaroid() ? 1200L : 900L) * speed()));
+            a.setDuration((long) ((genie() ? 1450L : liquid() ? 1300L : polaroid() ? 1200L : 900L) * speed()));
             return;
         }
         float response = kind == 1 ? 0.75f : kind == 2 ? 0.77f : 0.86f; // stock values

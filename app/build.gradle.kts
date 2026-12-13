@@ -11,8 +11,8 @@ android {
         applicationId = "dev.bouncyshot"
         minSdk = 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.7.0"
+        versionCode = 15
+        versionName = "0.8.1"
     }
 
     buildTypes {
