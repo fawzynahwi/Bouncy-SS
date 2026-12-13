@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BouncyShot"
+rootProject.name = "Bouncy-SS"
 
 include(":app")

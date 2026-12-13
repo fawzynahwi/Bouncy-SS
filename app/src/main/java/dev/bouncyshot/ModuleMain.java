@@ -13,7 +13,10 @@ import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.content.SharedPreferences;
 import android.util.Log;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.LinearInterpolator;
@@ -34,7 +37,7 @@ import io.github.libxposed.api.XposedModule;
  * The screenshot app is obfuscated, so every name below is tied to that version.
  */
 public class ModuleMain extends XposedModule {
-    private static final String TAG = "BouncyShot";
+    private static final String TAG = "Bouncy-SS";
     private static final String PKG = "com.miui.screenshot";
     private static final String MAIN = "com.miui.screenshot.l";
 
@@ -45,6 +48,11 @@ public class ModuleMain extends XposedModule {
     private Field fTop, fScreenW, fScreenH, fThumbW, fThumbH, fPadRight, fLeftX, fBlockH;
     private Field fShadow, fButtons, fMarquee, fSend;
     private Field fImg, fOverlay, fScaleF, fRadiusStart, fRadiusBtn, fLong;
+    // dismiss: translation bases, swipe state and the stock quit method
+    private Field fBaseK, fBaseL, fBaseM, fBaseH, fBaseI, fBaseJ, fS0, fDownY, fDownX, fDragging, fBusy, fTracker;
+    private Method mQuit;
+    private static final int DIR_UP = 0, DIR_AUTO = 2; // otherwise -1 (left) or +1 (right)
+    private int dismissDir = DIR_AUTO;
     private int btnD, btnM; // round button diameter and the stock margin below/above the thumbnail
 
     // droplet look (relative to the thumbnail): diameter, stretch while falling, height at impact
@@ -77,7 +85,7 @@ public class ModuleMain extends XposedModule {
         }
         try {
             install();
-            log(Log.INFO, TAG, "hooks installed (0.6.4)");
+            log(Log.INFO, TAG, "hooks installed (0.7.0)");
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "install failed (different screenshot app version?)", t);
         }
@@ -94,6 +102,7 @@ public class ModuleMain extends XposedModule {
         return st;
     }
     private boolean liquid() { return style() == Prefs.STYLE_LIQUID; }
+    private boolean sideDismiss() { return prefs == null ? Prefs.DEF_SIDE : prefs.getBoolean(Prefs.SIDE, Prefs.DEF_SIDE); }
     private boolean iconButtons() { return prefs == null ? Prefs.DEF_ICONS : prefs.getBoolean(Prefs.ICONS, Prefs.DEF_ICONS); }
     private boolean droplet() { return style() == Prefs.STYLE_DROPLET; }
     private boolean polaroid() { return style() == Prefs.STYLE_POLAROID; }
@@ -199,6 +208,19 @@ public class ModuleMain extends XposedModule {
         fRadiusStart = field(main, "c0");
         fRadiusBtn = field(main, "f0");
         fLong = field(main, "t");
+        fBaseK = field(main, "k0");
+        fBaseL = field(main, "l0");
+        fBaseM = field(main, "m0");
+        fBaseH = field(main, "h0");
+        fBaseI = field(main, "i0");
+        fBaseJ = field(main, "j0");
+        fS0 = field(main, "s0");
+        fDownY = field(main, "A");
+        fDownX = field(main, "B");
+        fDragging = field(main, "y");
+        fBusy = field(main, "x");
+        fTracker = field(main, "D");
+        mQuit = exact(main, "v0", boolean.class, boolean.class);
 
         // 1) animator factories: swap interpolator + duration (kind picks the stock response)
         hookFactory(main, "E0", 1);
@@ -255,6 +277,62 @@ public class ModuleMain extends XposedModule {
         hookListener(main, "n", CH_CLIP);
         hookListener(main, "t", CH_TX);
 
+        // 4e) dismiss sideways: the stock dismiss slides the container up; slide it to the side instead
+        Class<?> dismissListener = Class.forName(MAIN + "$z", false, cl);
+        final Field outerZ = outerField(dismissListener, main);
+        hook(exact(dismissListener, "onAnimationUpdate", ValueAnimator.class)).intercept(chain -> {
+            if (!enabled() || !sideDismiss() || dismissDir == DIR_UP) return chain.proceed();
+            ValueAnimator va = (ValueAnimator) chain.getArg(0);
+            slideOut(outerZ.get(chain.getThisObject()), ((Integer) va.getAnimatedValue()).intValue());
+            return null;
+        });
+
+        // 4f) swipes: follow the finger sideways and dismiss on a sideways fling; upward stays as stock
+        hook(exact(main, "t0", MotionEvent.class)).intercept(chain -> {
+            if (!enabled() || !sideDismiss()) return chain.proceed();
+            Object self = chain.getThisObject();
+            if (fBusy.getBoolean(self)) return chain.proceed();
+            MotionEvent ev = (MotionEvent) chain.getArg(0);
+            int action = ev.getAction();
+            float rawX = ev.getRawX(), rawY = ev.getRawY();
+            if (action == MotionEvent.ACTION_DOWN) {
+                dismissDir = DIR_AUTO;
+                return chain.proceed();
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                Object r = chain.proceed();
+                float dx = rawX - fDownX.getFloat(self), dy = rawY - fDownY.getFloat(self);
+                float slop = ViewConfiguration.get(((View) fImg.get(self)).getContext()).getScaledTouchSlop();
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                    fDragging.setBoolean(self, true); // a drag, not a tap (a tap opens the editor)
+                    followSideways(self, dx);
+                }
+                return r;
+            }
+            if (action == MotionEvent.ACTION_UP && fDragging.getBoolean(self)) {
+                VelocityTracker vt = (VelocityTracker) fTracker.get(self);
+                if (vt != null) {
+                    vt.computeCurrentVelocity(1000);
+                    float xv = vt.getXVelocity(), yv = vt.getYVelocity();
+                    float density = ((View) fImg.get(self)).getResources().getDisplayMetrics().density;
+                    float thr = 170f * density; // same threshold the stock upward fling uses
+                    float dx = rawX - fDownX.getFloat(self), dy = rawY - fDownY.getFloat(self);
+                    boolean up = yv < -thr;
+                    boolean fling = Math.abs(xv) > thr && Math.abs(xv) > Math.abs(yv);
+                    boolean far = Math.abs(dx) > 0.35f * fThumbW.getInt(self) && Math.abs(dx) > Math.abs(dy);
+                    if (!up && (fling || far)) {
+                        dismissDir = ((fling ? xv : dx) > 0f) ? 1 : -1;
+                        mQuit.invoke(self, true, true);
+                        fDragging.setBoolean(self, false);
+                        vt.clear();
+                        return Boolean.TRUE;
+                    }
+                    if (up) dismissDir = DIR_UP;
+                }
+            }
+            return chain.proceed();
+        });
+
         // 4d) round icon buttons: the app resizes the buttons on every frame (F0), so take that over
         hook(exact(main, "F0", float.class)).intercept(chain -> {
             if (!enabled() || !iconButtons()) return chain.proceed();
@@ -264,6 +342,7 @@ public class ModuleMain extends XposedModule {
 
         // 4c) droplet: remember the alphas the stock animation expects at the end
         hook(exact(main, "O0", Runnable.class)).intercept(chain -> {
+            dismissDir = DIR_AUTO;
             log(Log.INFO, TAG, "animation start: enabled=" + enabled() + " style=" + style()
                     + " left=" + left() + " prefs=" + (prefs != null));
             if (enabled() && iconButtons()) {
@@ -532,6 +611,49 @@ public class ModuleMain extends XposedModule {
         if ((channels & CH_SCALE) != 0 && img instanceof ImageView) applyColor((ImageView) img);
         float a = Droplet.lateAlpha(tau);
         for (View v : late) if (v != null) v.setAlpha(a);
+    }
+
+    // ---- dismiss sideways ------------------------------------------------------------------
+
+    private void setX(Object self, float dx) throws IllegalAccessException {
+        View p = (View) fImg.get(self), o = (View) fShadow.get(self);
+        View share = (View) fButtons.get(self), xiao = (View) fMarquee.get(self), scroll = (View) fSend.get(self);
+        float k = fBaseK.getFloat(self), l = fBaseL.getFloat(self), m = fBaseM.getFloat(self);
+        if (p != null) p.setTranslationX(k + dx);
+        if (o != null) o.setTranslationX(m + dx);
+        if (share != null) share.setTranslationX(l + dx);
+        if (xiao != null) xiao.setTranslationX(l + dx);
+        if (scroll != null && !staticFlagG()) scroll.setTranslationX(l + dx);
+    }
+
+    /** While dragging sideways the thumbnail follows the finger one to one (stock damps it to 5%). */
+    private void followSideways(Object self, float dx) throws IllegalAccessException {
+        setX(self, dx);
+    }
+
+    /** Replaces the stock slide-up (value 0..s0+B0) with a slide towards a screen edge. */
+    private void slideOut(Object self, int value) throws Exception {
+        float range = fS0.getInt(self) + fTop.getInt(self);
+        float f = range > 0f ? Math.min(1f, value / range) : 1f;
+        float w = fScreenW.getInt(self);
+        float left = fLeftX.getFloat(self), tw = fThumbW.getInt(self);
+        float density = ((View) fImg.get(self)).getResources().getDisplayMetrics().density;
+        float pad = 24f * density;
+        boolean toRight;
+        if (dismissDir == 1) toRight = true;
+        else if (dismissDir == -1) toRight = false;
+        else toRight = left + tw / 2f >= w / 2f; // automatic: towards the side the thumbnail sits on
+        float travel = toRight ? (w - left + pad) : (left + tw + pad);
+        setX(self, (toRight ? 1f : -1f) * f * travel);
+        // keep the vertical position where it was
+        View p = (View) fImg.get(self), o = (View) fShadow.get(self);
+        View share = (View) fButtons.get(self), xiao = (View) fMarquee.get(self), scroll = (View) fSend.get(self);
+        float i = fBaseI.getFloat(self);
+        if (p != null) p.setTranslationY(fBaseH.getFloat(self));
+        if (o != null) o.setTranslationY(fBaseJ.getFloat(self));
+        if (share != null) share.setTranslationY(i);
+        if (xiao != null) xiao.setTranslationY(i);
+        if (scroll != null && !staticFlagG()) scroll.setTranslationY(i);
     }
 
     // ---- round icon buttons ----------------------------------------------------------------

@@ -34,11 +34,11 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk "dist/BouncyShot-${GITHUB_REF_NAME//\//-}.apk"
+          cp app/build/outputs/apk/release/*.apk "dist/Bouncy-SS-${GITHUB_REF_NAME//\//-}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BouncyShot-apk
+          name: Bouncy-SS-apk
           path: dist/*.apk
 
       - name: Publish GitHub release (tags only)

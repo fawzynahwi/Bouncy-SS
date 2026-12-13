@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" width="112" alt="BouncyShot icon">
+  <img src="icon.png" width="112" alt="Bouncy-SS icon">
 </p>
 
 <h1 align="center">Bouncy-SS</h1>
@@ -40,15 +40,27 @@ The stacked **Scroll** and **Send** text buttons can be replaced by two round ic
 centered over the thumbnail. Tapping them does the same thing as before. Switch it off in the app to get the
 stock buttons back.
 
+## Dismissing
+
+By default the stock thumbnail leaves upwards, which made sense when it sat in the top corner. With the thumbnail
+at the bottom, Bouncy-SS changes that:
+
+- **Timeout:** the thumbnail slides out towards **its own side**: right if it sits on the right, left if it sits
+  on the left.
+- **Swipe sideways:** the thumbnail follows your finger and flies off the way you flick it.
+- **Swipe up:** works exactly as before.
+
+Switch it off with *Dismiss sideways* and everything goes back to stock (upwards).
+
 ## Settings
 
-Open the BouncyShot app (it connects to the framework, so the module has to be enabled first).
+Open the Bouncy-SS app (it connects to the framework, so the module has to be enabled first).
 
 | Setting | Notes |
 | --- | --- |
 | Custom screenshot animation | Master switch. Off means fully stock. |
 | Animation style | Liquid morph, Droplet, Polaroid or Spring. |
-| Placement | Thumbnail on the left or right. Bottom or top (Spring only). |
+| Placement | Thumbnail on the left or right. Bottom or top (Spring only). Dismiss sideways on or off. |
 | Feel | Duration for all styles, bounciness for Spring. |
 | Liquid morph | Morph strength and dot spacing. |
 | Buttons | Round icon buttons on or off. |
@@ -70,9 +82,9 @@ Changes apply on the next screenshot.
 
 ## Install
 
-1. Download the APK from the latest release, or from the **Actions** tab (artifact `BouncyShot-apk`).
+1. Download the APK from the latest release, or from the **Actions** tab (artifact `Bouncy-SS-apk`).
 2. Install it and enable the module in Vector, with `com.miui.screenshot` as its scope.
-3. Open BouncyShot and tap **Restart screenshot app** (or force-stop the screenshot app yourself, or reboot).
+3. Open Bouncy-SS and tap **Restart screenshot app** (or force-stop the screenshot app yourself, or reboot).
 4. Take a screenshot.
 
 After every update, restart the screenshot app again. Vector keeps the previously loaded version in that process
@@ -80,7 +92,7 @@ until it restarts, which looks like "the update did nothing".
 
 ## Troubleshooting
 
-Search the Vector log for the tag `BouncyShot`.
+Search the Vector log for the tag `Bouncy-SS`.
 
 | Log line | Meaning |
 | --- | --- |
@@ -95,8 +107,8 @@ If something looks wrong, switch to **Spring**: it only retunes the stock animat
 
 ## Build
 
-Pushing to `main` builds the APK with GitHub Actions (**Actions** tab, artifact `BouncyShot-apk`). Pushing a tag
-like `v0.6.4` also publishes it as a release.
+Pushing to `main` builds the APK with GitHub Actions (**Actions** tab, artifact `Bouncy-SS-apk`). Pushing a tag
+like `v0.6.5` also publishes it as a release.
 
 Locally:
 

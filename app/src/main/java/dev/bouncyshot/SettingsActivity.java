@@ -36,7 +36,7 @@ public class SettingsActivity extends Activity implements App.Listener {
     private static final String TARGET = "com.miui.screenshot";
 
     private TextView status;
-    private Switch enabled, icons;
+    private Switch enabled, icons, side;
     private RadioButton liquid, droplet, polaroid, spring, left, right, bottom, top;
     private SeekBar damping, speed, morph, dots;
     private TextView dampingLabel, speedLabel, morphLabel, dotsLabel;
@@ -134,7 +134,7 @@ public class SettingsActivity extends Activity implements App.Listener {
         root.setPadding(dp(18), dp(8), dp(18), dp(28));
 
         // header
-        TextView title = text("BouncyShot", 30, TEXT, true);
+        TextView title = text("Bouncy-SS", 30, TEXT, true);
         title.setPadding(dp(4), dp(16), 0, 0);
         root.addView(title);
         status = text("Connecting to Vector…", 13, SUBTEXT, false);
@@ -176,6 +176,18 @@ public class SettingsActivity extends Activity implements App.Listener {
         place.addView(vertGroup);
         TextView placeHint = text("Liquid, Droplet and Polaroid always land at the bottom.", 12, SUBTEXT, false);
         place.addView(placeHint);
+        side = new Switch(this);
+        side.setText("Dismiss sideways");
+        side.setTextColor(TEXT);
+        side.setTextSize(16);
+        side.setPadding(0, dp(12), 0, 0);
+        side.setThumbTintList(accentStates());
+        side.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{0x66EB0013, 0x44FFFFFF}));
+        place.addView(side);
+        place.addView(text("The thumbnail leaves towards its own side when it times out. You can still swipe it "
+                + "away upwards, or sideways.", 12, SUBTEXT, false));
 
         // feel
         LinearLayout feel = card(root, "Feel");
@@ -253,12 +265,13 @@ public class SettingsActivity extends Activity implements App.Listener {
         });
         setContentView(scroll);
 
-        controls = new View[]{enabled, icons, liquid, droplet, polaroid, spring, morph, dots, left, right, bottom, top, damping, speed};
+        controls = new View[]{enabled, icons, side, liquid, droplet, polaroid, spring, morph, dots, left, right, bottom, top, damping, speed};
         setControlsEnabled(false);
 
         CompoundButton.OnCheckedChangeListener save = (b, checked) -> { if (!loading) save(); };
         enabled.setOnCheckedChangeListener(save);
         icons.setOnCheckedChangeListener(save);
+        side.setOnCheckedChangeListener(save);
         CompoundButton.OnCheckedChangeListener styleChanged = (b, c) -> { updateEnabled(); if (!loading) save(); };
         liquid.setOnCheckedChangeListener(styleChanged);
         droplet.setOnCheckedChangeListener(styleChanged);
@@ -311,6 +324,7 @@ public class SettingsActivity extends Activity implements App.Listener {
         prefs.edit()
                 .putBoolean(Prefs.ENABLED, enabled.isChecked())
                 .putBoolean(Prefs.ICONS, icons.isChecked())
+                .putBoolean(Prefs.SIDE, side.isChecked())
                 .putInt(Prefs.STYLE, liquid.isChecked() ? Prefs.STYLE_LIQUID : spring.isChecked() ? Prefs.STYLE_SPRING : polaroid.isChecked() ? Prefs.STYLE_POLAROID : Prefs.STYLE_DROPLET)
                 .putInt(Prefs.MORPH, morph.getProgress() + Prefs.MIN_MORPH)
                 .putInt(Prefs.DOTS, dots.getProgress() + Prefs.MIN_DOTS)
@@ -357,7 +371,7 @@ public class SettingsActivity extends Activity implements App.Listener {
                     restartStatus.setText("Screenshot app restarted. Take a screenshot to try it.");
                 } else {
                     restartStatus.setTextColor(ACCENT);
-                    restartStatus.setText("Couldn't run it as root. Allow BouncyShot in KernelSU Next "
+                    restartStatus.setText("Couldn't run it as root. Allow Bouncy-SS in KernelSU Next "
                             + "(Superuser) and try again." + (msg.isEmpty() ? "" : "\n" + msg));
                 }
             });
@@ -393,6 +407,7 @@ public class SettingsActivity extends Activity implements App.Listener {
             loading = true;
             enabled.setChecked(prefs.getBoolean(Prefs.ENABLED, Prefs.DEF_ENABLED));
             icons.setChecked(prefs.getBoolean(Prefs.ICONS, Prefs.DEF_ICONS));
+            side.setChecked(prefs.getBoolean(Prefs.SIDE, Prefs.DEF_SIDE));
             int st = Prefs.readStyle(prefs);
             liquid.setChecked(st == Prefs.STYLE_LIQUID);
             droplet.setChecked(st == Prefs.STYLE_DROPLET);
