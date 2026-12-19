@@ -101,17 +101,21 @@ Search the Vector log for the tag `Bouncy-SS`.
 | --- | --- |
 | `hooks installed (x.y.z)` | The module loaded and hooked the screenshot app. |
 | `animation start: ... style=N` | An animation ran. `style` is 0 Droplet, 1 Polaroid, 2 Spring, 3 Liquid, 4 Genie. |
+| `already hooked, ignoring a repeated package-ready` | Normal. Vector announced the app again inside the same long-lived process and the module did not hook it twice. |
 | `install failed` | A name the module looks for is missing: most likely a different screenshot app version. |
 | `animation override failed` | An error during the animation. The log has the details. |
 | `liquid shader failed to compile` / `genie shader failed to compile` | The device can't run the shader. The module falls back to Polaroid. |
 | nothing | The module isn't enabled for `com.miui.screenshot`, or the app wasn't restarted. |
+
+The screenshot app stays alive for hours, so a few log lines may not show up in a Vector export. If the thumbnail
+suddenly appears in the stock top-right corner, restart the screenshot app and tell me about it.
 
 If something looks wrong, switch to **Spring**: it only retunes the stock animators.
 
 ## Build
 
 Pushing to `main` builds the APK with GitHub Actions (**Actions** tab, artifact `Bouncy-SS-apk`). Pushing a tag
-like `v0.8.1` also publishes it as a release.
+like `v0.8.2` also publishes it as a release.
 
 Locally:
 

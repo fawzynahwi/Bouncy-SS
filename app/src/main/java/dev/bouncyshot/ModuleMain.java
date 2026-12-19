@@ -53,6 +53,9 @@ public class ModuleMain extends XposedModule {
     private Method mQuit;
     private static final int DIR_UP = 0, DIR_AUTO = 2; // otherwise -1 (left) or +1 (right)
     private int dismissDir = DIR_AUTO;
+    private final java.util.Set<Class<?>> hooked =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Class<?>, Boolean>());
+    private boolean s0Swapped, insetsSwapped; // guards: a swap must never be applied twice
     private int btnD, btnM; // round button diameter and the stock margin below/above the thumbnail
 
     // droplet look (relative to the thumbnail): diameter, stretch while falling, height at impact
@@ -88,7 +91,7 @@ public class ModuleMain extends XposedModule {
         }
         try {
             install();
-            log(Log.INFO, TAG, "hooks installed (0.8.1)");
+            log(Log.INFO, TAG, "hooks installed (0.8.2)");
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "install failed (different screenshot app version?)", t);
         }
@@ -199,6 +202,14 @@ public class ModuleMain extends XposedModule {
 
     private void install() throws Exception {
         Class<?> main = Class.forName(MAIN, false, cl);
+        // Vector can announce "package ready" several times in the same long-lived process. Hooking again
+        // would stack every hook on top of itself (the bottom-corner swap would then cancel out).
+        synchronized (hooked) {
+            if (!hooked.add(main)) {
+                log(Log.INFO, TAG, "already hooked, ignoring a repeated package-ready");
+                return;
+            }
+        }
 
         fTop = field(main, "B0");
         fScreenW = field(main, "X");
@@ -277,6 +288,12 @@ public class ModuleMain extends XposedModule {
                 shiftY((View) fButtons.get(outer), shift);
                 shiftY((View) fMarquee.get(outer), shift);
                 if (!staticFlagG()) shiftY((View) fSend.get(outer), shift);
+                // the stock shadow is pinned to the top right: slide it down with the thumbnail
+                View shadow = (View) fShadow.get(outer);
+                if (shadow != null) {
+                    float delta = fScreenH.getInt(outer) - fThumbH.getInt(outer) - 2f * fTop.getInt(outer);
+                    shadow.setTranslationY(delta * ((ValueAnimator) chain.getArg(0)).getAnimatedFraction());
+                }
             }
             applyCustom(outerR.get(chain.getThisObject()), (ValueAnimator) chain.getArg(0), CH_TY);
             return r;
@@ -343,6 +360,22 @@ public class ModuleMain extends XposedModule {
             return chain.proceed();
         });
 
+        // 4g) bottom: the shadow view is sized for the thumbnail plus the stock buttons below it; with the
+        // buttons above the thumbnail it must only cover the thumbnail
+        hook(exact(main, "L0")).intercept(chain -> {
+            Object r = chain.proceed();
+            if (enabled() && bottom()) {
+                Object self = chain.getThisObject();
+                View shadow = (View) fShadow.get(self);
+                if (shadow != null && shadow.getLayoutParams() != null) {
+                    ViewGroup.LayoutParams lp = shadow.getLayoutParams();
+                    lp.height = Math.max(1, fS0.getInt(self) - (fBlockH.getInt(self) - fThumbH.getInt(self)));
+                    shadow.setLayoutParams(lp);
+                }
+            }
+            return r;
+        });
+
         // 4d) round icon buttons: the app resizes the buttons on every frame (F0), so take that over
         hook(exact(main, "F0", float.class)).intercept(chain -> {
             if (!enabled() || !iconButtons()) return chain.proceed();
@@ -385,14 +418,16 @@ public class ModuleMain extends XposedModule {
         Class<?> insets = Class.forName(MAIN + "$D", false, cl);
         final Field outerD = outerField(insets, main);
         hook(methodByName(insets, "onComputeInternalInsets")).intercept(chain -> {
-            if (!enabled() || !bottom()) return chain.proceed();
+            if (!enabled() || !bottom() || insetsSwapped) return chain.proceed();
             Object outer = outerD.get(chain.getThisObject());
             int orig = fTop.getInt(outer);
             int block = fBlockH.getInt(outer) - fThumbH.getInt(outer); // buttons sit above in bottom mode
             fTop.setInt(outer, bottomTop(outer, orig) - block);
+            insetsSwapped = true;
             try {
                 return chain.proceed();
             } finally {
+                insetsSwapped = false;
                 fTop.setInt(outer, orig);
             }
         });
@@ -409,13 +444,15 @@ public class ModuleMain extends XposedModule {
             if (!enabled()) return chain.proceed();
             Object self = chain.getThisObject();
             Object result;
-            if (kind == 2 && bottom()) {
+            if (kind == 2 && bottom() && !s0Swapped) {
                 // S0 computes the Y travel from the top padding: temporarily point it at the bottom
                 int orig = fTop.getInt(self);
                 fTop.setInt(self, bottomTop(self, orig));
+                s0Swapped = true;
                 try {
                     result = chain.proceed();
                 } finally {
+                    s0Swapped = false;
                     fTop.setInt(self, orig);
                 }
             } else {
